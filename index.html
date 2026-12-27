@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LockCast: live Deadlock win probability</title>
+<style>
+  :root { --bg:#14161a; --panel:#1f2229; --line:#353a45; --text:#f2f2f2; --muted:#9298a5; --king:#e8a838; --arch:#4c93f0; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Segoe UI",system-ui,sans-serif; }
+  main { max-width:760px; margin:0 auto; padding:24px 16px 40px; }
+  h1 { margin:0; font-size:28px; } h2 { font-size:14px; color:var(--muted); margin:24px 0 8px; }
+  .muted { color:var(--muted); }
+  form { display:flex; gap:8px; margin:16px 0 8px; }
+  input, button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
+  input { flex:1; min-width:0; } button { cursor:pointer; } button:hover, button[aria-pressed=true] { border-color:var(--text); }
+  #matches { display:flex; flex-wrap:wrap; gap:8px; }
+  #matches button { font-size:13px; }
+  #board { background:var(--panel); border-radius:14px; padding:18px; margin-top:20px; }
+  #clock { text-align:center; font-size:44px; font-weight:700; line-height:1.1; }
+  .sides { display:flex; justify-content:space-between; font-size:36px; font-weight:700; }
+  .sides small { display:block; font-size:13px; font-weight:400; }
+  .king { color:var(--king); } .arch { color:var(--arch); text-align:right; }
+  #bar { height:12px; background:linear-gradient(var(--arch),var(--arch)); border-radius:6px; position:relative; overflow:hidden; margin:8px 0; }
+  #fill { position:absolute; inset:0 auto 0 0; width:50%; background:var(--king); transition:width .4s; }
+  #bar::after { content:""; position:absolute; left:50%; top:0; bottom:0; width:2px; background:var(--text); }
+  #summary, #status { text-align:center; min-height:1.45em; }
+  svg { width:100%; height:auto; display:block; margin-top:14px; touch-action:pan-y; }
+  svg text { fill:var(--muted); font-size:12px; }
+  #tip { min-height:1.45em; font-size:13px; text-align:center; }
+  ul { list-style:none; padding:0; margin:0; font-size:14px; }
+  li { padding:4px 0; border-bottom:1px solid var(--line); }
+  footer { margin-top:28px; font-size:12px; color:var(--muted); }
+  a { color:inherit; }
+</style>
+</head>
+<body>
+<main>
+  <h1>LockCast</h1>
+  <div class="muted">Live win probability for Deadlock matches</div>
+  <form id="form">
+    <input id="id" inputmode="numeric" placeholder="Match ID" aria-label="Match ID">
+    <button>Track</button>
+  </form>
+  <h2>Most watched right now</h2>
+  <div id="matches" class="muted">Loading...</div>
+
+  <section id="board" hidden>
+    <div id="clock">--:--</div>
+    <div class="muted" style="text-align:center">match time of last calculation</div>
+    <div class="sides">
+      <div class="king"><span id="kp">--</span><small>Hidden King</small></div>
+      <div class="arch"><span id="ap">--</span><small>Archmother</small></div>
+    </div>
+    <div id="bar"><div id="fill"></div></div>
+    <div id="summary"></div>
+    <svg id="graph" viewBox="0 0 700 240" role="img" aria-label="Win probability over match time"></svg>
+    <div class="muted" style="text-align:center;font-size:12px">&#9679; kill &nbsp; &#9632; Walker &nbsp; &#9670; Shrine &nbsp; (colour: team that scored it)</div>
+    <div id="tip"></div>
+    <div id="status" class="muted"></div>
+    <h2>Events</h2>
+    <ul id="feed"></ul>
+  </section>
+
+  <footer>
+    Unofficial fan project, not affiliated with Valve. Data is delayed and the percentages are estimates.
+    Data from <a href="https://deadlock-api.com">deadlock-api.com</a>. Model by
+    <a href="https://github.com/pnxenopoulos/deadlock-win-prob">pnxenopoulos/deadlock-win-prob</a> (MIT).
+  </footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const ARCHMOTHER = 3, H = 240, L = 34, R = 10, T = 10, B = 24;
+let source, history = [], events = [], frame = 0;
+
+const clock = s => (s < 0 ? "-" : "") + [Math.floor(Math.abs(s) / 60), Math.floor(Math.abs(s) % 60)]
+  .map(n => String(n).padStart(2, "0")).join(":");
+
+function el(name, attrs, text) {
+  const node = document.createElementNS("http://www.w3.org/2000/svg", name);
+  for (const key in attrs) node.setAttribute(key, attrs[key]);
+  if (text !== undefined) node.textContent = text;
+  return node;
+}
+
+function reset() {
+  history = []; events = [];
+  $("clock").textContent = "--:--"; $("kp").textContent = $("ap").textContent = "--";
+  $("fill").style.width = "50%"; $("summary").textContent = $("tip").textContent = "";
+  $("feed").replaceChildren(); $("graph").replaceChildren();
+}
+
+function probAt(t) {
+  const i = history.findIndex(p => p[0] >= t);
+  if (i === 0) return history[0][1];
+  if (i < 0) return history[history.length - 1][1];
+  const [t0, p0] = history[i - 1], [t1, p1] = history[i];
+  return p0 + (p1 - p0) * (t - t0) / (t1 - t0);
+}
+
+function draw() {
+  frame = 0;
+  const g = $("graph");
+  g.replaceChildren();
+  const W = g.clientWidth || 700;  // 1 unit = 1 pixel, so labels stay readable
+  g.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  if (!history.length) return;
+  const start = history[0][0], end = Math.max(history[history.length - 1][0], start + 300);
+  const x = t => L + (t - start) / (end - start) * (W - L - R);
+  const y = p => T + (1 - p) * (H - T - B);
+  for (const [p, name] of [[1, "100"], [.5, "50"], [0, "100"]]) {
+    g.append(el("line", {x1:L, x2:W - R, y1:y(p), y2:y(p), stroke:"var(--line)", "stroke-dasharray":"3 4"}),
+             el("text", {x:L - 6, y:y(p) + 4, "text-anchor":"end"}, name));
+  }
+  g.append(el("text", {x:L, y:H - 4}, clock(start)),
+           el("text", {x:W - R, y:H - 4, "text-anchor":"end"}, clock(end)));
+  for (let i = 1; i < history.length; i++) {
+    const [t0, p0] = history[i - 1], [t1, p1] = history[i];
+    g.append(el("line", {x1:x(t0), y1:y(p0), x2:x(t1), y2:y(p1), "stroke-width":2.5,
+      "stroke-linecap":"round", stroke:p0 + p1 >= 1 ? "var(--arch)" : "var(--king)"}));
+  }
+  for (const e of events) {
+    if (e.seconds === null || e.seconds < start) continue;
+    const cx = Math.min(x(e.seconds), W - R), cy = y(probAt(e.seconds));
+    const fill = e.team === ARCHMOTHER ? "var(--king)" : "var(--arch)";
+    const mark = e.kind === "death" ? el("circle", {cx, cy, r:5, fill})
+      : e.kind === "Walker" ? el("rect", {x:cx - 5, y:cy - 5, width:10, height:10, fill, stroke:"var(--text)"})
+      : el("path", {d:`M${cx} ${cy - 7}l7 7-7 7-7-7z`, fill, stroke:"var(--text)"});
+    mark.append(el("title", {}, e.text));
+    mark.onpointerenter = mark.onclick = () => $("tip").textContent = e.text;
+    g.append(mark);
+  }
+}
+
+// History arrives in one burst on connect, so redraw at most once per frame.
+const redraw = () => { frame ||= requestAnimationFrame(draw); };
+
+function update(d) {
+  const arch = d.archmother;
+  $("clock").textContent = d.seconds === null ? "--:--" : clock(d.seconds);
+  $("kp").textContent = Math.round((1 - arch) * 100) + "%";
+  $("ap").textContent = Math.round(arch * 100) + "%";
+  $("fill").style.width = (1 - arch) * 100 + "%";
+  const lead = d.souls ? `${d.souls > 0 ? "Archmother" : "Hidden King"} +${(Math.abs(d.souls) / 1000).toFixed(1)}k souls` : "Souls even";
+  $("summary").textContent = `${lead}  |  alive ${d.alive_king} v ${d.alive_archmother}`;
+  $("status").textContent = "Live";
+  history.push([d.seconds, arch]);
+  redraw();
+}
+
+function watch(id) {
+  if (source) source.close();
+  reset();
+  $("board").hidden = false;
+  $("status").textContent = "Connecting... the first numbers can take a little while.";
+  location.hash = id;
+  for (const b of $("matches").children) b.setAttribute("aria-pressed", b.dataset.id === id);
+  source = new EventSource("/api/watch/" + id);
+  const on = (name, fn) => source.addEventListener(name, m => fn(JSON.parse(m.data)));
+  on("reset", reset);
+  on("update", update);
+  on("event", e => {
+    events.push(e);
+    const item = document.createElement("li");
+    item.textContent = e.text;
+    $("feed").prepend(item);
+    while ($("feed").children.length > 8) $("feed").lastChild.remove();
+    redraw();
+  });
+  on("notice", d => $("status").textContent = d.text);
+  let problem = "";
+  on("problem", d => problem = d.text);
+  on("done", d => { source.close(); $("status").textContent = problem || d.text; });
+  source.onerror = () => $("status").textContent = "Connection lost, retrying...";
+}
+
+async function loadMatches() {
+  try {
+    const list = await (await fetch("/api/matches")).json();
+    $("matches").replaceChildren(...list.map(m => {
+      const b = document.createElement("button");
+      b.dataset.id = m.match_id;
+      b.textContent = `${m.mode ?? "Match"} · ${m.minutes} min · ${m.spectators} watching`;
+      b.setAttribute("aria-pressed", location.hash === "#" + m.match_id);
+      b.onclick = () => watch(String(m.match_id));
+      return b;
+    }));
+    if (!list.length) $("matches").textContent = "No list available. Enter a match ID above.";
+  } catch { $("matches").textContent = "No list available. Enter a match ID above."; }
+}
+
+$("form").onsubmit = e => {
+  e.preventDefault();
+  const id = $("id").value.trim();
+  if (/^\d{1,12}$/.test(id)) watch(id);
+};
+addEventListener("resize", redraw);
+loadMatches();
+setInterval(loadMatches, 60000);
+if (/^#\d{1,12}$/.test(location.hash)) watch(location.hash.slice(1));
+</script>
+</body>
+</html>
