@@ -89,6 +89,22 @@ class Tests(unittest.TestCase):
         game.apply({"src": w.WALKER, "tick": 500, "entity_index": 30, "delta_type": "delete"})
         self.assertEqual(game.standing(w.WALKER, w.HIDDEN_KING, 3), 2)
 
+    def test_positions(self):
+        cols = ["CCitadelHeroComponent__m_spawnedHero__m_nHeroID"] + [
+            f"CBodyComponent__m_{n}" for n in ("cellX", "cellY", "vecX", "vecY")]
+        schema = {"tables": [{"name": w.PAWN, "columns": [{"name": c} for c in cols]}]}
+        found = w.pawn_columns(schema)
+        self.assertIn(w.PAWN, w.position_query(found))
+        self.assertIsNone(w.pawn_columns({"tables": []}))
+        game = w.Game()
+        for event, data in match():
+            if event == "message":
+                game.apply(json.loads(data))
+        game.apply({"src": w.PAWN, "tick": 500, "entity_index": 90, "delta_type": "update",
+                    "hero": 100, "cx": 64, "cy": 63, "vx": 0.0, "vy": 511.0})
+        spot = game.positions()[0]
+        self.assertEqual((spot["x"], spot["y"], spot["team"]), (0, -1, w.ARCHMOTHER))
+
     def test_sse_parsing(self):
         lines = [b": ping\n", b"\n", b'data: {"a":1}\n', b"\n", b"event: end\n", b"data: {}\n", b"\n"]
         self.assertEqual(list(w.sse(lines)), [("message", '{"a":1}'), ("end", "{}")])

@@ -5,17 +5,34 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LockCast: live Deadlock win probability</title>
 <style>
+  /* served by web.py if the file is in the folder; otherwise the fallback fonts are used */
+  @font-face { font-family:"Occult"; src:url("/ValveOccult-SemiBold.woff2") format("woff2"); font-weight:100 900; font-display:swap; }
   :root { --bg:#14161a; --panel:#1f2229; --line:#353a45; --text:#f2f2f2; --muted:#9298a5; --king:#e8a838; --arch:#4c93f0; }
   * { box-sizing: border-box; }
-  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Segoe UI",system-ui,sans-serif; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Occult","Segoe UI",system-ui,sans-serif; }
   main { max-width:760px; margin:0 auto; padding:24px 16px 40px; }
   h1 { margin:0; font-size:28px; } h2 { font-size:14px; color:var(--muted); margin:24px 0 8px; }
   .muted { color:var(--muted); }
   form { display:flex; gap:8px; margin:16px 0 8px; }
   input, button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
   input { flex:1; min-width:0; } button { cursor:pointer; } button:hover, button[aria-pressed=true] { border-color:var(--text); }
-  #matches { display:flex; flex-wrap:wrap; gap:8px; }
-  #matches button { font-size:13px; }
+  #matches { display:flex; flex-direction:column; gap:10px; }
+  #matches[hidden] { display:none; }
+  #back { margin-top:8px; font-size:13px; }
+  .match { display:block; width:100%; text-align:left; padding:10px 12px; border-radius:12px; font-size:13px; }
+  .mhead { display:flex; align-items:center; gap:10px; }
+  .mhead img { width:36px; height:36px; object-fit:contain; flex:none; }
+  .mhead .mrank { flex:1; min-width:0; font-weight:700; font-size:15px; }
+  .mtime + small { text-align:right; }
+  .mhead small, .mteams small { display:block; font-weight:400; font-size:11px; color:var(--muted); }
+  .mtime { font-size:22px; font-weight:700; text-align:right; font-variant-numeric:tabular-nums; }
+  .mteams { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:14px; margin-top:8px; }
+  .mside h4 { display:flex; justify-content:space-between; margin:0 0 4px; font-size:12px; color:var(--king);
+              border-bottom:2px solid var(--king); }
+  .mside + .mside h4 { color:var(--arch); border-color:var(--arch); }
+  .mplayer { display:flex; align-items:center; gap:6px; margin-top:3px; }
+  .mplayer img { width:24px; height:24px; border-radius:50%; object-fit:cover; flex:none; }
+  .mplayer span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #board { background:var(--panel); border-radius:14px; padding:18px; margin-top:20px; }
   #clock { text-align:center; font-size:44px; font-weight:700; line-height:1.1; }
   .sides { display:flex; justify-content:space-between; font-size:36px; font-weight:700; }
@@ -28,6 +45,85 @@
   svg { width:100%; height:auto; display:block; margin-top:14px; touch-action:pan-y; }
   svg text { fill:var(--muted); font-size:12px; }
   #tip { min-height:1.45em; font-size:13px; text-align:center; }
+  #map { background:#5a5f69; border-radius:10px; max-width:640px; margin:0 auto; }
+  #map .hero text { fill:#fff; font-size:22px; font-weight:700; }
+  #map .zip { fill:none; stroke-width:6; stroke-linecap:round; stroke-linejoin:round; opacity:.85; }
+  #map .zipend { stroke:#fff; stroke-width:3; }
+  #map .minion { stroke:#111; stroke-width:2; transition:transform 1s linear; }
+  #map .rift circle { stroke:#fff; stroke-width:5; }
+  #map .rift.incoming circle { fill:none; stroke-dasharray:10 9; opacity:.75; }
+  #map .rift.active circle { fill:#ffffff55; animation:pulse 1.2s ease-in-out infinite; }
+  #map .rift text, #map .urn text { fill:#fff; font-size:20px; font-weight:700; stroke:#111; stroke-width:4px; paint-order:stroke; }
+  @keyframes pulse { 50% { stroke-width:11; } }
+  #map .goal { fill:none; stroke:#ffd75e; stroke-width:5; stroke-dasharray:8 7; }
+  #map .jar { fill:#ffd75e; stroke:#111; stroke-width:3; }
+  #map .held { display:none; }
+  #map .hero.carrying .held { display:inline; }
+  #map .down { opacity:.4; }
+  #map .art { filter:drop-shadow(0 0 1px #fff) drop-shadow(0 0 2px #000); }
+  #map .pct { fill:#fff; font-size:20px; font-weight:700; stroke:#111; stroke-width:4px; paint-order:stroke; }
+  #map .dead { opacity:.45; }
+  #map .dead image { filter:grayscale(1); }
+  #mapbox { width:min(1240px, 100vw - 24px); position:relative; left:50%; transform:translateX(-50%);
+            background:var(--panel); border-radius:14px; padding:12px; margin-top:20px; }
+  #mapbox h2, #board > h2:first-child { margin-top:0; }
+  #mapclock { text-align:center; font-size:32px; font-weight:700; line-height:1.1; margin-bottom:8px; font-variant-numeric:tabular-nums; }
+  #arena { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,640px) minmax(0,1fr); gap:10px; align-items:start; }
+  #arena #map { width:100%; }
+  .team { display:flex; flex-direction:column; gap:6px; min-width:0; }
+  .team h3 { margin:0; font-size:13px; color:var(--king); }
+  #team3 h3 { color:var(--arch); text-align:right; }
+  .pcard { background:var(--bg); border:1px solid #333843; border-left:3px solid var(--king); border-radius:8px; padding:6px 8px; font-size:12px; }
+  #team3 .pcard { border-left:1px solid #333843; border-right:3px solid var(--arch); }
+  .pcard { position:relative; }
+  .pcard.dead > :not(.pops) { opacity:.55; }
+  /* new purchases slide out beside the card, towards the map */
+  .pops { position:absolute; top:50%; left:calc(100% + 8px); transform:translateY(-50%); display:flex; gap:4px; z-index:5; pointer-events:none; }
+  #team3 .pops { left:auto; right:calc(100% + 8px); flex-direction:row-reverse; }
+  .pop { display:flex; flex-direction:column; align-items:center; gap:2px; width:64px; animation:pop 4.5s ease forwards; }
+  .pop .item { width:44px; height:44px; border-radius:8px; border:2px solid #fff; box-shadow:0 3px 10px #000a; font-size:14px; }
+  .pop small { font-size:10px; line-height:1.15; text-align:center; background:#000c; color:#fff; border-radius:4px; padding:1px 4px; }
+  @keyframes pop {
+    0% { opacity:0; transform:scale(.4); }
+    8% { opacity:1; transform:scale(1.15); }
+    14%, 88% { opacity:1; transform:scale(1); }
+    100% { opacity:0; transform:scale(.9); }
+  }
+  @media (max-width:980px) {  /* cards sit side by side here, so pop up inside the card */
+    .pops, #team3 .pops { top:2px; left:auto; right:2px; transform:none; }
+  }
+  .pcard .top { display:flex; gap:8px; align-items:center; }
+  .pcard .face { width:34px; height:34px; border-radius:50%; object-fit:cover; flex:none; }
+  .pcard .who { flex:1; min-width:0; }
+  .pcard .who div { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pcard .steam { font-weight:700; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pcard .who .namerow { display:flex; flex-wrap:wrap; column-gap:6px; align-items:baseline; }
+  .pcard .steam { max-width:100%; }
+  .pcard .rank:not(:empty)::before { content:" · "; }
+  .pcard .rank img { height:18px; width:18px; object-fit:contain; vertical-align:-4px; margin-right:3px; }
+  .pcard .kda { flex:none; color:var(--muted); font-size:11px; }
+  .pcard .souls { flex:none; font-weight:700; color:#8fe8c4; }
+  .pcard .hp { position:relative; height:13px; background:#0d0f12; border-radius:3px; margin-top:4px; overflow:hidden; }
+  .pcard .hp i { position:absolute; inset:0 auto 0 0; background:#3f9a5c; }
+  .pcard .hp span { position:relative; display:block; text-align:center; font-size:10px; line-height:13px; color:#fff; }
+  .pcard .items { display:flex; flex-wrap:wrap; gap:2px; margin-top:4px; min-height:24px; }
+  .item { width:24px; height:24px; border-radius:4px; display:flex; align-items:center; justify-content:center; font-size:9px; overflow:hidden; background:#555b66; }
+  .item img { width:100%; height:100%; object-fit:contain; }
+  .item { cursor:help; }
+  #itemtip { position:fixed; z-index:20; width:290px; max-width:calc(100vw - 16px); max-height:calc(100vh - 16px); overflow:auto;
+         background:#181a1f; border:1px solid #454b57; border-radius:10px; box-shadow:0 8px 24px #000b; font-size:12px; line-height:1.4; }
+  #itemtip header { padding:8px 10px; color:#fff; background:#8a5618; }
+  #itemtip.vitality header { background:#466c1a; } #itemtip.spirit header { background:#5c3e86; }
+  #itemtip header b { display:block; font-size:15px; }
+  #itemtip header .cost { color:#b9fbe0; font-weight:700; }
+  #itemtip section { padding:8px 10px; border-top:1px solid #333843; white-space:pre-line; }
+  #itemtip h4 { margin:0 0 4px; font-size:10px; letter-spacing:.08em; text-transform:uppercase; color:var(--muted, #9aa1ad); }
+  #itemtip .stat { font-weight:700; }
+  .item.weapon { background:#b9741f; } .item.vitality { background:#5d8f24; } .item.spirit { background:#7a53ad; }
+  @media (max-width:980px) {
+    #arena { grid-template-columns:minmax(0,1fr) minmax(0,1fr); }
+    #arena #map { grid-column:1 / -1; grid-row:1; }
+  }
   ul { list-style:none; padding:0; margin:0; font-size:14px; }
   li { padding:4px 0; border-bottom:1px solid var(--line); }
   footer { margin-top:28px; font-size:12px; color:var(--muted); }
@@ -42,10 +138,23 @@
     <input id="id" inputmode="numeric" placeholder="Match ID" aria-label="Match ID">
     <button>Track</button>
   </form>
-  <h2>Most watched right now</h2>
-  <div id="matches" class="muted">Loading...</div>
+  <button id="back" type="button" hidden>&larr; Most watched games</button>
+  <h2 id="toptitle">Top 5 most watched ranked games</h2>
+  <div id="matches">Loading games...</div>
+
+  <section id="mapbox" hidden>
+    <h2>Map</h2>
+    <div id="mapclock" role="timer" aria-label="Match time shown on the map">--:--</div>
+    <div id="arena">
+      <div class="team" id="team2"><h3>Hidden King</h3></div>
+      <svg id="map" viewBox="0 0 1000 1000" role="img" aria-label="Hero positions"></svg>
+      <div class="team" id="team3"><h3>Archmother</h3></div>
+    </div>
+    <div class="muted" style="text-align:center;font-size:12px">Delayed. RIFT: dashed when about to open, pulsing when open. Gold: the Soul Urn and its delivery points. Lines: zip-lines, coloured by the team that holds each stretch. Small dots: minions. Cyan: jungle camps that are up. Team-coloured icons: Guardians, Walkers, Shrines (shield) and Patrons. Yellow Rejuvenator: Mid boss. Faded with a cross: dead or destroyed.</div>
+  </section>
 
   <section id="board" hidden>
+    <h2>Win probability</h2>
     <div id="clock">--:--</div>
     <div class="muted" style="text-align:center">match time of last calculation</div>
     <div class="sides">
@@ -68,9 +177,10 @@
     <a href="https://github.com/pnxenopoulos/deadlock-win-prob">pnxenopoulos/deadlock-win-prob</a> (MIT).
   </footer>
 </main>
+<div id="itemtip" role="tooltip" hidden></div>
 <script>
 const $ = id => document.getElementById(id);
-const ARCHMOTHER = 3, H = 240, L = 34, R = 10, T = 10, B = 24;
+const ARCHMOTHER = 3, HIDDEN_KING = 2, H = 240, L = 34, R = 10, T = 10, B = 24;
 let source, history = [], events = [], frame = 0;
 
 const clock = s => (s < 0 ? "-" : "") + [Math.floor(Math.abs(s) / 60), Math.floor(Math.abs(s) % 60)]
@@ -83,7 +193,515 @@ function el(name, attrs, text) {
   return node;
 }
 
+let mapInfo = null;
+const dots = new Map();
+
+let mapAsked = -Infinity;
+async function loadMap() {
+  if (performance.now() - mapAsked < 5000) return;
+  mapAsked = performance.now();
+  try {
+    const info = await (await fetch("/api/map")).json();
+    if (info.radius) mapInfo = info;
+  } catch {}
+}
+
+const marks = new Map();
+const SIZE = {"Guardian":13, "Walker":20, "Base guardian":13, "Shrine":18, "Patron":28, "Mid boss":22};
+
+// The game's own map art, loaded from the deadlock-api asset bucket. The one-colour
+// glyphs are used as masks so they can be filled with the team's colour.
+const ART = "https://assets-bucket.deadlock-api.com/assets-api-res";
+const GUARDIAN_ART = `${ART}/images/shop/images/minimap/objective_icon_t1.svg`;
+const SHIELD_ART = `${ART}/images/shop/images/hud/ping/ping_icon_defend.svg`;
+const PATRON_ART = {2:`${ART}/icons/hud/core/team1_icon.svg`, 3:`${ART}/icons/hud/core/team2_icon.svg`};
+const URN_ART = `${ART}/images/shop/images/minimap/soul_jar_marker.webp`;
+const artFor = o => ({"Guardian": GUARDIAN_ART, "Base guardian": GUARDIAN_ART,
+  "Walker": `${ART}/images/shop/images/minimap/objective_icon_t2.svg`,
+  "Shrine": SHIELD_ART, "Patron": PATRON_ART[o.team],
+  "Mid boss": `${ART}/images/shop/images/hud/icons/rejuvenator.svg`})[o.kind];
+
+// Calls done() only if the picture loads, so the plain shape stays otherwise.
+const artLoads = new Map();
+function whenLoaded(url, done) {
+  if (!artLoads.has(url)) artLoads.set(url, new Promise((ok, no) => {
+    const probe = new Image();
+    probe.onload = ok; probe.onerror = no; probe.src = url;
+  }));
+  artLoads.get(url).then(done, () => {});
+}
+
+// The glyph filled with a colour, in a square of side 2r centred on 0,0.
+function glyph(url, r, colour) {
+  const id = `art-${url.split("/").pop().replace(/\W/g, "-")}-${r}`;
+  const box = {x:-r, y:-r, width:2*r, height:2*r};
+  if (!document.getElementById(id)) {
+    const mask = el("mask", {id, maskUnits:"userSpaceOnUse", style:"mask-type:alpha", ...box});
+    mask.append(el("image", {href:url, ...box}));
+    $("map").append(mask);
+  }
+  return el("rect", {class:"glyph", fill:colour, mask:`url(#${id})`, ...box});
+}
+
+function shape(kind, r) {
+  if (kind === "Walker" || kind === "Base guardian") return el("rect", {x:-r, y:-r, width:2*r, height:2*r, rx:3});
+  if (kind === "Shrine") return el("path", {d:`M0 ${-r}L${r} 0L0 ${r}L${-r} 0Z`});
+  if (kind === "Patron") return el("path", {d:`M0 ${-r}L${r} ${-r/2}V${r/2}L0 ${r}L${-r} ${r/2}V${-r/2}Z`});
+  return el("circle", {r});
+}
+
+function objectives(list) {
+  const layer = $("objs"), {radius} = mapInfo;
+  for (const o of list) {
+    let mark = marks.get(o.id);
+    if (!mark) {
+      const r = SIZE[o.kind] || 15, width = Math.max(34, 2 * r);
+      const colour = o.kind === "Mid boss" ? "#ffe433" : o.team === ARCHMOTHER ? "#2f74d8" : "#b9770e";
+      const node = el("g", {});
+      const body = shape(o.kind, r);
+      body.setAttribute("fill", colour); body.setAttribute("stroke", "#fff"); body.setAttribute("stroke-width", 2);
+      const cross = el("path", {d:`M${-r} ${-r}L${r} ${r}M${r} ${-r}L${-r} ${r}`, stroke:"#111", "stroke-width":4});
+      const back = el("rect", {x:-width/2, y:r+4, width, height:8, fill:"#111"});
+      const fill = el("rect", {x:-width/2+1, y:r+5, width:0, height:6, fill:"#4fd675"});
+      const pct = el("text", {class:"pct", "text-anchor":"middle", y:r+31});
+      const tip = el("title", {});
+      node.append(body, cross, back, fill, pct, tip);
+      const art = artFor(o);
+      if (art) whenLoaded(art, () => {
+        const holder = el("g", {class:"art"});  // the outline must be outside the masked rect
+        holder.append(glyph(art, Math.round(r * 1.15), colour));
+        body.replaceWith(holder);
+      });
+      layer.append(node);
+      mark = {node, cross, back, fill, pct, tip, width};
+      marks.set(o.id, mark);
+    }
+    const x = (o.x + radius) / (2 * radius) * 1000, y = (radius - o.y) / (2 * radius) * 1000;
+    mark.node.setAttribute("transform", `translate(${x} ${y})`);
+    const share = Math.min(1, o.health / o.max), down = o.health <= 0;
+    mark.node.classList.toggle("down", down);
+    mark.cross.style.display = down ? "" : "none";
+    mark.back.style.display = mark.fill.style.display = down ? "none" : "";
+    mark.fill.setAttribute("width", (mark.width - 2) * share);
+    mark.fill.setAttribute("fill", share > .5 ? "#4fd675" : share > .25 ? "#f2d13c" : "#ff5a4f");
+    mark.pct.textContent = !down && share < 1 ? Math.ceil(share * 100) + "%" : "";
+    const owner = o.kind === "Mid boss" ? "" : o.team === ARCHMOTHER ? "Archmother " : "Hidden King ";
+    mark.tip.textContent = `${owner}${o.kind}: ${o.health} / ${o.max}`;
+  }
+}
+
+// Map playback: frames arrive in bursts, so hold them briefly and replay them
+// at game speed, sliding each hero between one frame and the next.
+let roster = {}, latestObjectives = [], frames = [], playhead = null;
+let cardQueue = [], minionQueue = [], specialQueue = [], campQueue = [];
+let ranks = {};  // hero id -> rank name and badge
+const creepCamp = new Map();  // creep -> the camp it was first seen at
+let urnCarrier = null, mapTime = null;  // match clock shown above the map
+let zipNodes = [];  // [x, y, team]
+const minionDots = new Map();
+const cards = new Map();
+let lastArrival = null, gaps = [], lastDraw = null, drawnObjectives = null;
+
+function mapReady() {
+  if (!mapInfo) { loadMap(); return false; }
+  const svg = $("map");
+  if (!svg.firstChild) {
+    const round = el("clipPath", {id:"round", clipPathUnits:"objectBoundingBox"});
+    round.append(el("circle", {cx:.5, cy:.5, r:.5}));
+    svg.append(round);
+    if (mapInfo.image) svg.append(el("image", {href:mapInfo.image, width:1000, height:1000}));
+    svg.append(el("g", {id:"zips"}), el("g", {id:"camps"}), el("g", {id:"minions"}), el("g", {id:"objs"}), el("g", {id:"special"}), el("g", {id:"players"}));  // heroes draw on top
+    drawZiplines();
+  }
+  $("mapbox").hidden = false;
+  return true;
+}
+
+// World coordinates to the map's 1000 x 1000 space.
+function onMap(x, y) {
+  const r = mapInfo.radius;
+  return [(x + r) / (2 * r) * 1000, (r - y) / (2 * r) * 1000];
+}
+
+// Points along one lane's spline, in world coordinates.
+function alongLine(segments) {
+  const points = [];
+  for (const [a, b, c, d] of segments)
+    for (let i = points.length ? 1 : 0; i <= 10; i++) {
+      const t = i / 10, u = 1 - t;
+      points.push([0, 1].map(k => u*u*u*a[k] + 3*u*u*t*b[k] + 3*u*t*t*c[k] + t*t*t*d[k]));
+    }
+  return points;
+}
+
+// The team of the closest node, or 0 if neutral or no node is close by.
+function ownerAt([x, y]) {
+  let best = 1500 * 1500, team = 0;
+  for (const [nx, ny, t] of zipNodes) {
+    const gap = (nx - x) ** 2 + (ny - y) ** 2;
+    if (gap < best) { best = gap; team = t; }
+  }
+  return team === HIDDEN_KING || team === ARCHMOTHER ? team : 0;
+}
+
+const ZIP_COLOURS = {0:"#c9ccd3", 2:"#ffab2e", 3:"#4f9bff"};
+
+function drawZiplines() {
+  $("zips").replaceChildren();
+  const ends = [];
+  const path = (points, stroke) => $("zips").append(el("path", {class:"zip", stroke,
+    d:"M" + points.map(p => onMap(...p).map(v => v.toFixed(1)).join(" ")).join("L")}));
+  for (const line of mapInfo.ziplines || []) {
+    const points = alongLine(line.segments);
+    if (!points.length) continue;
+    // Until ownership is known, show the lane in its own colour.
+    if (!zipNodes.length) { path(points, line.color); continue; }
+    const owners = points.map(ownerAt);
+    let start = 0;
+    for (let i = 1; i <= points.length; i++) {
+      if (i < points.length && owners[i] === owners[start]) continue;
+      path(points.slice(start, i + 1), ZIP_COLOURS[owners[start]]);
+      // A dot where each team's stretch stops.
+      if (i < points.length) {
+        if (owners[start]) ends.push([points[i - 1], owners[start]]);
+        if (owners[i]) ends.push([points[i], owners[i]]);
+      }
+      start = i;
+    }
+  }
+  for (const [point, team] of ends) {
+    const [cx, cy] = onMap(...point);
+    $("zips").append(el("circle", {class:"zipend", cx, cy, r:9, fill:ZIP_COLOURS[team]}));
+  }
+}
+
+// An urn about 36 units tall, centred on 0,0: the game's marker once it has loaded.
+function jar() {
+  const holder = el("g", {});
+  holder.append(el("path", {class:"jar", d:"M-9-18H9V-12H5C16-6 16 8 6 14V18H-6V14C-16 8-16-6-5-12H-9Z"}));
+  whenLoaded(URN_ART, () => holder.replaceChildren(el("image", {href:URN_ART, x:-22, y:-22, width:44, height:44})));
+  return holder;
+}
+
+function place(node, [x, y]) {
+  const [px, py] = onMap(x, y);
+  node.setAttribute("transform", `translate(${px} ${py})`);
+  return node;
+}
+
+function showSpecial({rift, urn}) {
+  const layer = $("special");
+  layer.replaceChildren();
+  if (rift) {
+    const mark = el("g", {class:`rift ${rift.state}`}), disc = el("circle", {r:34});
+    if (rift.state === "captured") disc.setAttribute("fill", ZIP_COLOURS[rift.team]);
+    if (rift.state === "expired") disc.setAttribute("fill", "#8c9099");
+    mark.append(disc, el("text", {"text-anchor":"middle", y:7}, "RIFT"),
+                el("title", {}, {incoming:"Rift about to open", active:"Rift open", expired:"Rift: nobody took it",
+                                 captured:`Rift taken by ${rift.team === ARCHMOTHER ? "Archmother" : "Hidden King"}`}[rift.state]));
+    layer.append(place(mark, rift.at));
+  }
+  if (urn) {
+    for (const [x, y] of urn.goals) {
+      const goal = el("g", {class:"urn"});
+      goal.append(el("circle", {class:"goal", r:26}), el("title", {}, "Urn delivery point"));
+      layer.append(place(goal, [x, y]));
+    }
+    if (urn.at) {
+      const lying = el("g", {class:"urn"});
+      lying.append(jar(), el("text", {"text-anchor":"middle", y:40}, "URN"), el("title", {}, "Soul Urn"));
+      layer.append(place(lying, urn.at));
+    }
+  }
+  urnCarrier = urn ? urn.carrier : null;
+}
+
+function showMinions(list) {
+  const seen = new Set();
+  for (const [id, team, x, y] of list) {
+    seen.add(id);
+    const [px, py] = onMap(x, y);
+    let dot = minionDots.get(id);
+    const fresh = !dot;
+    if (fresh) {
+      dot = el("circle", {class:"minion", r:7});
+      minionDots.set(id, dot);
+    }
+    dot.setAttribute("fill", team === ARCHMOTHER ? "#69a8ff" : "#ffb445");
+    dot.style.transform = `translate(${px}px, ${py}px)`;
+    if (fresh) $("minions").append(dot);  // placed first, so it does not slide in from a corner
+  }
+  for (const [id, dot] of minionDots) if (!seen.has(id)) { dot.remove(); minionDots.delete(id); }
+}
+
+const CAMP_COLOUR = "#35e0ea";
+const CAMP_ART = {weak:["small", 12], medium:["medium", 15], strong:["large", 18], vault:["vault", 17]};
+let campMarks = [];
+
+// One marker per camp on the map, hidden until a creep is alive there.
+function campMark([x, y, kind]) {
+  const [name, r] = CAMP_ART[kind] || CAMP_ART.weak;
+  const node = el("g", {class:"camp"});
+  const body = el("path", {d:`M0 ${-r}L${r} ${r*.8}H${-r}Z`, fill:CAMP_COLOUR, stroke:"#111", "stroke-width":2});
+  node.append(body, el("title", {}, `${name[0].toUpperCase()}${name.slice(1)} camp`));
+  const art = `${ART}/icons/minimap/neutral_${name}_psd.png`;
+  whenLoaded(art, () => {
+    const holder = el("g", {class:"art"});
+    holder.append(glyph(art, r, CAMP_COLOUR));
+    body.replaceWith(holder);
+  });
+  node.style.display = "none";
+  return place(node, [x, y]);
+}
+
+function showCamps(creeps) {
+  const camps = mapInfo.camps || [];
+  if (!campMarks.length || campMarks[0].parentNode !== $("camps")) {
+    campMarks = camps.map(campMark);
+    $("camps").replaceChildren(...campMarks);
+  }
+  const up = new Set(), alive = new Set();
+  for (const [id, x, y] of creeps) {
+    alive.add(id);
+    // Kept from the first sighting, so a creep pulled away does not light up another camp.
+    if (!creepCamp.has(id)) {
+      let best = 900 * 900, found = null;
+      camps.forEach(([cx, cy], i) => {
+        const gap = (cx - x) ** 2 + (cy - y) ** 2;
+        if (gap < best) { best = gap; found = i; }
+      });
+      if (found === null) continue;
+      creepCamp.set(id, found);
+    }
+    up.add(creepCamp.get(id));
+  }
+  for (const id of creepCamp.keys()) if (!alive.has(id)) creepCamp.delete(id);
+  campMarks.forEach((mark, i) => { mark.style.display = up.has(i) ? "" : "none"; });
+}
+
+// Queue a [time, data] update, dropping any that a clock step backwards made stale.
+function later(queue, item) {
+  while (queue.length && queue[queue.length - 1][0] > item[0]) queue.pop();
+  queue.push(item);
+}
+
+function addFrames(batch) {
+  const now = performance.now() / 1000;
+  if (lastArrival !== null && now - lastArrival > .4) gaps = [...gaps, now - lastArrival].slice(-8);
+  lastArrival = now;
+  // Time running backwards means a new stream: start again.
+  if (frames.length && batch[0][0] < frames[frames.length - 1][0] - 5) { frames = []; playhead = null; }
+  for (const f of batch) if (!frames.length || f[0] > frames[frames.length - 1][0]) frames.push(f);
+}
+
+function dotFor(id) {
+  let dot = dots.get(id);
+  if (dot) return dot;
+  const p = roster[id];
+  if (!p) return null;
+  dot = el("g", {class:"hero"});
+  dot.append(el("circle", {r:28, fill:p.team === ARCHMOTHER ? "#2f74d8" : "#b9770e", stroke:"#fff", "stroke-width":2}),
+             el("text", {"text-anchor":"middle", y:8}, p.name.slice(0, 2)));
+  const icon = mapInfo.icons && mapInfo.icons[id];
+  if (icon) {  // initials stay underneath in case the picture does not load
+    const face = el("image", {href:icon, x:-23, y:-23, width:46, height:46,
+                              preserveAspectRatio:"xMidYMid slice", "clip-path":"url(#round)"});
+    face.addEventListener("error", () => face.remove());
+    dot.append(face);
+  }
+  const held = el("g", {class:"held", transform:"translate(24 -24) scale(.9)"});
+  held.append(jar());
+  dot.append(el("path", {class:"cross", d:"M-16-16L16 16M16-16L-16 16", stroke:"#111", "stroke-width":5}), held,
+             el("title", {}, p.name));
+  dots.set(id, dot);
+  $("players").append(dot);
+  return dot;
+}
+
+function make(tag, cls, text) {
+  const node = document.createElement(tag);
+  if (cls) node.className = cls;
+  if (text !== undefined) node.textContent = text;  // Steam names are untrusted text
+  return node;
+}
+
+let tipFor = null;
+
+function hideTip() {
+  tipFor = null;
+  $("itemtip").hidden = true;
+}
+
+function showTip(target, info) {
+  const tip = $("itemtip"), head = make("header");
+  const kind = {weapon:"Weapon", vitality:"Vitality", spirit:"Spirit"}[info.slot] || "";
+  const meta = make("div", "", [kind, info.tier ? `Tier ${info.tier}` : "", info.active ? "Active" : "Passive"]
+                              .filter(Boolean).join(" · "));
+  head.append(make("b", "", info.name || "Unknown item"), meta);
+  if (info.cost) head.append(make("div", "cost", `${info.cost.toLocaleString("en-US")} souls`));
+  tip.replaceChildren(head);
+  for (const s of info.sections) {
+    const section = make("section");
+    if (s.kind !== "innate") {
+      const wait = s.kind === "active" && info.cooldown ? ` · ${info.cooldown} sec cooldown` : "";
+      section.append(make("h4", "", s.kind + wait));
+    }
+    for (const line of s.stats) section.append(make("div", "stat", line));
+    if (s.text) section.append(make("div", "", s.text));
+    tip.append(section);
+  }
+  if (info.parts.length) tip.append(make("section", "muted", `Builds from: ${info.parts.join(", ")}`));
+  tip.className = info.slot;
+  tip.hidden = false;
+  tipFor = target;
+  // Below the icon if it fits, otherwise above, and always on screen.
+  const at = target.getBoundingClientRect(), box = tip.getBoundingClientRect();
+  const below = at.bottom + 6;
+  const top = below + box.height <= innerHeight - 8 ? below : at.top - box.height - 6;
+  tip.style.left = Math.max(8, Math.min(at.left, innerWidth - box.width - 8)) + "px";
+  tip.style.top = Math.max(8, top) + "px";
+}
+
+addEventListener("scroll", hideTip, {passive:true});
+addEventListener("click", e => { if (!e.target.closest(".item")) hideTip(); });
+
+function itemIcon(id) {
+  const info = mapInfo.items && mapInfo.items[id];
+  if (!info) return null;
+  const box = make("span", `item ${info.slot}`);
+  box.tabIndex = 0;
+  box.addEventListener("mouseenter", () => showTip(box, info));
+  box.addEventListener("focus", () => showTip(box, info));
+  box.addEventListener("mouseleave", hideTip);
+  box.addEventListener("blur", hideTip);
+  box.addEventListener("click", () => showTip(box, info));  // touch screens
+  const initials = (info.name || "?").slice(0, 2);
+  if (!info.image) { box.textContent = initials; return box; }
+  const img = make("img");
+  img.src = info.image; img.alt = info.name || "";
+  img.addEventListener("error", () => { box.textContent = initials; });
+  box.append(img);
+  return box;
+}
+
+function popItem(card, id) {
+  const icon = itemIcon(id);
+  if (!icon) return;
+  const pop = make("div", "pop");
+  pop.append(icon, make("small", "", (mapInfo.items[id] || {}).name || ""));
+  card.pops.append(pop);
+  while (card.pops.children.length > 3) card.pops.firstChild.remove();
+  setTimeout(() => pop.remove(), 4500);
+}
+
+function showRank(hero) {
+  const c = cards.get(Number(hero)), info = ranks[hero];
+  if (!c || !info) return;
+  c.rank.replaceChildren();
+  if (info.image) {
+    const badge = make("img");
+    badge.src = info.image; badge.alt = "";
+    badge.addEventListener("error", () => badge.remove());
+    c.rank.append(badge);
+  }
+  c.rank.append(info.name);
+  c.rank.title = "Rank after their latest ranked match";
+}
+
+function showCards(list) {
+  for (const p of list) {
+    let c = cards.get(p.hero);
+    if (!c) {
+      const root = make("div", "pcard"), top = make("div", "top"), face = make("img", "face"), who = make("div", "who");
+      const namerow = make("div", "namerow"), steam = make("span", "steam"), kda = make("span", "kda"), line = make("div", "muted"), hero = make("span"), rank = make("span", "rank"), souls = make("div", "souls");
+      const hp = make("div", "hp"), fill = make("i"), label = make("span"), items = make("div", "items");
+      face.alt = ""; face.src = (mapInfo.icons && mapInfo.icons[p.hero]) || "";
+      face.addEventListener("error", () => { face.style.display = "none"; });
+      namerow.append(steam, kda); line.append(hero, rank); who.append(namerow, line); top.append(face, who, souls); hp.append(fill, label); const pops = make("div", "pops");
+      root.append(top, hp, items, pops);
+      $("team" + p.team).append(root);
+      c = {root, steam, kda, hero, rank, souls, fill, label, items, pops, shown:"", owned:null};
+      cards.set(p.hero, c);
+      showRank(p.hero);
+    }
+    const name = (roster[p.hero] || {}).name || "";
+    c.steam.textContent = p.name || name;
+    c.steam.title = p.name || "";
+    c.hero.textContent = p.name ? name : "";
+    c.kda.textContent = p.kda.every(n => n === null) ? "" : p.kda.map(n => n ?? 0).join("/");
+    c.kda.title = "Kills / Deaths / Assists";
+    c.souls.textContent = p.souls === null ? "" : p.souls.toLocaleString("en-US");
+    c.souls.title = "Souls";
+    const hp = p.alive ? p.hp : 0, max = p.hp_max;
+    c.fill.style.width = max ? Math.max(0, Math.min(1, hp / max)) * 100 + "%" : "0";
+    c.label.textContent = !p.alive ? "Dead" : max && hp !== null ? `${hp} / ${max}` : "";
+    c.root.classList.toggle("dead", !p.alive);
+    const key = p.items.join();
+    if (key !== c.shown) {
+      c.shown = key;
+      c.items.replaceChildren(...p.items.map(itemIcon).filter(Boolean));
+      if (tipFor && !tipFor.isConnected) hideTip();
+    }
+    // Nothing pops for what a player already had when the card appeared.
+    if (c.owned) p.items.filter(id => !c.owned.has(id)).forEach(id => popItem(c, id));
+    c.owned = new Set(p.items);
+  }
+}
+
+// The match clock at the moment the map is showing, which stands still in a pause.
+function showMapClock(from, to, k) {
+  if (from == null) return;
+  const now = from + ((to ?? from) - from) * k;
+  // Ignore small steps backwards so the seconds never flicker.
+  if (mapTime === null || now > mapTime || mapTime - now > 2) mapTime = now;
+  $("mapclock").textContent = clock(mapTime);
+}
+
+function drawMap(ms) {
+  requestAnimationFrame(drawMap);
+  const elapsed = lastDraw === null ? 0 : (ms - lastDraw) / 1000;
+  lastDraw = ms;
+  if (!frames.length || !mapReady()) return;
+  if (drawnObjectives !== latestObjectives) objectives(drawnObjectives = latestObjectives);
+  // Stay far enough behind the newest frame to ride out the gap between bursts.
+  const newest = frames[frames.length - 1][0];
+  const behind = Math.min(12, Math.max(1, ...gaps) + .5);
+  if (playhead === null || newest - playhead > behind + 10) playhead = newest - behind;
+  const speed = 1 + Math.max(-.1, Math.min(.25, (newest - playhead - behind) * .1));
+  playhead = Math.min(newest, playhead + elapsed * speed);
+  while (frames.length > 1 && frames[1][0] <= playhead) frames.shift();
+  // Minions arrive once a second and glide, so each set starts a second early.
+  while (campQueue.length && campQueue[0][0] <= playhead) showCamps(campQueue.shift()[1]);
+  while (minionQueue.length && minionQueue[0][0] <= playhead + 1) showMinions(minionQueue.shift()[1]);
+  while (specialQueue.length && specialQueue[0][0] <= playhead) showSpecial(specialQueue.shift()[1]);
+  for (const [id, dot] of dots) dot.classList.toggle("carrying", id === urnCarrier);
+  // Cards follow the same delayed clock as the dots.
+  while (cardQueue.length && (cardQueue[0][0] <= playhead || !cards.size)) showCards(cardQueue.shift()[1]);
+  const [t0, from] = frames[0], [t1, to] = frames[1] || frames[0];
+  const k = t1 > t0 ? Math.max(0, Math.min(1, (playhead - t0) / (t1 - t0))) : 0;
+  const next = new Map(to.map(s => [s[0], s])), r = mapInfo.radius;
+  showMapClock(frames[0][2], (frames[1] || frames[0])[2], k);
+  for (const [id, alive, x, y] of from) {
+    const dot = dotFor(id);
+    if (!dot) continue;
+    const [, , x1, y1] = next.get(id) || [id, alive, x, y];
+    const jump = Math.hypot(x1 - x, y1 - y) > 1500;  // respawn or teleport: do not slide
+    const px = jump ? x : x + (x1 - x) * k, py = jump ? y : y + (y1 - y) * k;
+    dot.setAttribute("transform", `translate(${(px + r) / (2 * r) * 1000} ${(r - py) / (2 * r) * 1000})`);
+    dot.classList.toggle("dead", !alive);
+    dot.querySelector(".cross").style.display = alive ? "none" : "";
+  }
+}
+requestAnimationFrame(drawMap);
+
 function reset() {
+  frames = []; playhead = null; roster = {}; latestObjectives = []; gaps = []; lastArrival = null;
+  cardQueue = []; cards.clear(); ranks = {}; hideTip();
+  minionQueue = []; minionDots.clear(); zipNodes = [];
+  campQueue = []; creepCamp.clear(); campMarks = [];
+  specialQueue = []; urnCarrier = null; mapTime = null; $("mapclock").textContent = "--:--";
+  document.querySelectorAll(".pcard").forEach(node => node.remove());
+  dots.clear(); marks.clear(); $("map").replaceChildren(); $("mapbox").hidden = true;
   history = []; events = [];
   $("clock").textContent = "--:--"; $("kp").textContent = $("ap").textContent = "--";
   $("fill").style.width = "50%"; $("summary").textContent = $("tip").textContent = "";
@@ -148,9 +766,26 @@ function update(d) {
   redraw();
 }
 
+// The previews are tall, so they make way for the game being watched.
+function showList(shown) {
+  $("matches").hidden = $("toptitle").hidden = !shown;
+  $("back").hidden = shown;
+}
+
+function goHome() {
+  if (source) source.close();
+  source = null;
+  reset();
+  $("board").hidden = true;
+  if (location.hash) window.history.pushState(null, "", location.pathname + location.search);
+  showList(true);
+  loadMatches();
+}
+
 function watch(id) {
   if (source) source.close();
   reset();
+  showList(false);
   $("board").hidden = false;
   $("status").textContent = "Connecting... the first numbers can take a little while.";
   location.hash = id;
@@ -159,6 +794,15 @@ function watch(id) {
   const on = (name, fn) => source.addEventListener(name, m => fn(JSON.parse(m.data)));
   on("reset", reset);
   on("update", update);
+  on("roster", data => { roster = data; });
+  on("ranks", data => { ranks = data; Object.keys(data).forEach(showRank); });
+  on("objectives", data => { latestObjectives = data; });
+  on("frames", addFrames);
+  on("cards", data => { if (data) later(cardQueue, data); });
+  on("camps", data => { if (data) later(campQueue, data); });
+  on("minions", data => { if (data) later(minionQueue, data); });
+  on("special", data => { if (data) later(specialQueue, data); });
+  on("ziplines", data => { zipNodes = data; if ($("zips")) drawZiplines(); });
   on("event", e => {
     events.push(e);
     const item = document.createElement("li");
@@ -174,21 +818,67 @@ function watch(id) {
   source.onerror = () => $("status").textContent = "Connection lost, retrying...";
 }
 
-async function loadMatches() {
-  try {
-    const list = await (await fetch("/api/matches")).json();
-    $("matches").replaceChildren(...list.map(m => {
-      const b = document.createElement("button");
-      b.dataset.id = m.match_id;
-      b.textContent = `${m.mode ?? "Match"} · ${m.minutes} min · ${m.spectators} watching`;
-      b.setAttribute("aria-pressed", location.hash === "#" + m.match_id);
-      b.onclick = () => watch(String(m.match_id));
-      return b;
-    }));
-    if (!list.length) $("matches").textContent = "No list available. Enter a match ID above.";
-  } catch { $("matches").textContent = "No list available. Enter a match ID above."; }
+function picture(src, cls) {
+  const img = make("img", cls);
+  img.alt = ""; img.src = src;
+  img.addEventListener("error", () => img.remove());
+  return img;
 }
 
+function matchCard(m, loaded) {
+  const card = make("button", "match"), head = make("div", "mhead"), teams = make("div", "mteams");
+  card.type = "button";
+  card.dataset.id = m.match_id;
+  card.setAttribute("aria-pressed", location.hash === "#" + m.match_id);
+  card.onclick = () => watch(String(m.match_id));
+  if (m.rank && m.rank.image) head.append(picture(m.rank.image));
+  const title = make("div", "mrank", m.rank ? m.rank.name : "Rank unknown");
+  title.append(make("small", "", `average rank · ${m.spectators} watching`));
+  const time = make("div", "mtime", clock(m.seconds));
+  time.dataset.seconds = m.seconds; time.dataset.loaded = loaded;
+  const when = make("div");
+  when.append(time, make("small", "", "approx. match time"));
+  head.append(title, when);
+  m.teams.forEach((players, i) => {
+    const side = make("div", "mside"), h = make("h4", "", ["Hidden King", "Archmother"][i]);
+    if (m.souls[i]) h.append(make("span", "", `${(m.souls[i] / 1000).toFixed(1)}k souls`));
+    side.append(h);
+    for (const p of players) {
+      const row = make("div", "mplayer"), name = make("span", "", p.name || p.hero || "Unknown");
+      if (p.icon) row.append(picture(p.icon));
+      row.title = p.name && p.hero ? `${p.name} (${p.hero})` : p.name || p.hero;
+      row.append(name);
+      side.append(row);
+    }
+    teams.append(side);
+  });
+  card.append(head, teams);
+  return card;
+}
+
+// The clocks on the previews keep running between refreshes.
+function tickMatches() {
+  const now = performance.now();
+  for (const t of document.querySelectorAll(".mtime"))
+    t.textContent = clock(Number(t.dataset.seconds) + (now - Number(t.dataset.loaded)) / 1000);
+}
+
+async function loadMatches() {
+  if ($("matches").hidden) return;  // watching a game
+  const none = "No list available. Enter a match ID above.";
+  try {
+    const list = await (await fetch("/api/matches")).json();
+    const loaded = performance.now();
+    $("matches").replaceChildren(...list.map(m => matchCard(m, loaded)));
+    if (!list.length) $("matches").textContent = none;
+  } catch { $("matches").textContent = none; }
+}
+
+$("back").onclick = goHome;
+addEventListener("popstate", () => {  // the browser's back button
+  if (/^#\d{1,12}$/.test(location.hash)) watch(location.hash.slice(1));
+  else goHome();
+});
 $("form").onsubmit = e => {
   e.preventDefault();
   const id = $("id").value.trim();
@@ -196,7 +886,9 @@ $("form").onsubmit = e => {
 };
 addEventListener("resize", redraw);
 loadMatches();
-setInterval(loadMatches, 60000);
+loadMap();
+setInterval(loadMatches, 30000);
+setInterval(tickMatches, 1000);
 if (/^#\d{1,12}$/.test(location.hash)) watch(location.hash.slice(1));
 </script>
 </body>

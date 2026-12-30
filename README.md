@@ -33,3 +33,27 @@ pnxenopoulos/deadlock-win-prob, copied into `model.json`.
 putting it online: set `DEADLOCK_API_KEY`, run it behind a reverse proxy that
 provides HTTPS (with response buffering off), and ask the deadlock-api
 maintainers whether public use is OK.
+
+## Map
+
+The website draws a 2D map of heroes and objectives (with health), sampled 8 times per game
+second and replayed a few seconds behind so it moves smoothly. Positions are as delayed as the rest of the data. If the position
+columns are missing or the API refuses the extra query, the map stays off and
+the win probability works as before. Set `LOCKCAST_MAP=0` to turn the map off
+(it adds traffic), and `LOCKCAST_MAX_ROOMS` to limit how many matches are
+tracked at once. The terminal and Tkinter versions have no map.
+
+Lane minions are the heaviest part of the stream. Set `LOCKCAST_MINIONS=0` to
+leave them out, especially on a small server.
+
+## Possible future features
+
+- Show your own and your friends' live games. Without bots, the match ID only comes
+  from the game's console log (`-condebug`), read by a small helper each person would
+  download. Parked for now: not sure a download should be needed to use the feature.
+
+## Later, if performance becomes a problem
+
+- `web.py` re-sends the whole objective list whenever any health value changes,
+  up to 8 times a second in a fight. Cap it to once per game second; hero
+  movement is sent separately and stays smooth.
