@@ -11,7 +11,25 @@
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:15px/1.45 "Occult","Segoe UI",system-ui,sans-serif; }
   main { max-width:760px; margin:0 auto; padding:24px 16px 40px; }
-  h1 { margin:0; font-size:28px; } h2 { font-size:14px; color:var(--muted); margin:24px 0 8px; }
+  #top { background:var(--panel); border-bottom:1px solid var(--line); }
+  .bar { max-width:1240px; margin:0 auto; padding:10px 16px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px; }
+  #brand { display:flex; align-items:center; gap:10px; padding:0; border:0; background:none; font-size:22px; font-weight:700; letter-spacing:.02em; }
+  #brand i { width:14px; height:26px; border-radius:4px; background:linear-gradient(var(--king) 50%,var(--arch) 50%); }
+  nav { display:flex; flex-wrap:wrap; gap:4px; }
+  nav button { background:none; border-color:transparent; color:var(--muted); font-size:14px; padding:6px 10px; }
+  nav button:hover { color:var(--text); }
+  #intro { text-align:center; margin:16px 0 4px; }
+  #intro p { margin:6px auto 0; max-width:520px; color:var(--muted); }
+  #intro[hidden] { display:none; }
+  dialog { width:min(560px, calc(100vw - 24px)); max-height:calc(100vh - 32px); overflow:auto; padding:20px 22px; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:14px; }
+  dialog::backdrop { background:#000a; }
+  dialog h2 { margin:0 0 10px; font-size:22px; color:var(--text); }
+  dialog h3 { margin:16px 0 4px; font-size:15px; }
+  dialog p, dialog ul, dialog ol { margin:6px 0; }
+  dialog ul, dialog ol { padding-left:22px; }
+  dialog li { border:0; padding:2px 0; font-size:inherit; }
+  dialog form { display:block; text-align:right; margin:16px 0 0; }
+  h1 { margin:0; font-size:30px; line-height:1.2; } h2 { font-size:14px; color:var(--muted); margin:24px 0 8px; }
   .muted { color:var(--muted); }
   form { display:flex; gap:8px; margin:16px 0 8px; }
   input, button { font:inherit; color:var(--text); background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:8px 12px; }
@@ -131,9 +149,54 @@
 </style>
 </head>
 <body>
+<header id="top">
+  <div class="bar">
+    <button id="brand" type="button"><i aria-hidden="true"></i>LockCast</button>
+    <nav aria-label="Site">
+      <button type="button" id="navhome">Live games</button>
+      <button type="button" data-open="howto">How to use</button>
+      <button type="button" data-open="about">About</button>
+    </nav>
+  </div>
+</header>
+
+<dialog id="howto" aria-labelledby="howtotitle">
+  <h2 id="howtotitle">How to use LockCast</h2>
+  <ol>
+    <li>Pick one of the most watched ranked games, or enter a match ID and press Track.</li>
+    <li>Give it a moment to connect. The map and win probability appear as data arrives.</li>
+    <li>Hover over an item to see what it does.</li>
+    <li>Use "Most watched games" or your browser's back button to return to the list.</li>
+  </ol>
+  <h3>Reading the page</h3>
+  <ul>
+    <li><b>Map:</b> hero positions, objectives and their health, minions, zip-lines, jungle camps, the Soul Urn and the rift. The key is under the map.</li>
+    <li><b>Player cards:</b> rank, kills / deaths / assists, health, souls and items.</li>
+    <li><b>Win probability:</b> each team's estimated chance to win, its history, and major events.</li>
+  </ul>
+  <p>Everything runs behind the live game, so expect a delay.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+
+<dialog id="about" aria-labelledby="abouttitle">
+  <h2 id="abouttitle">About LockCast</h2>
+  <p>LockCast is a fan-made viewer for live Deadlock matches. It follows a match's spectator data and estimates which team is ahead.</p>
+  <h3>How the estimate works</h3>
+  <p>A statistical model weighs the soul lead, average level, how many heroes are alive, the Walkers and Shrines still standing, and each team's hero picks. It does not see positions, items, the urn or the rift. The percentage is an estimate, not a prediction of what will happen.</p>
+  <h3>Credits</h3>
+  <ul>
+    <li>Match data and game art from <a href="https://deadlock-api.com" target="_blank" rel="noopener">deadlock-api.com</a></li>
+    <li>Win model from <a href="https://github.com/pnxenopoulos/deadlock-win-prob" target="_blank" rel="noopener">pnxenopoulos/deadlock-win-prob</a> (MIT)</li>
+  </ul>
+  <p class="muted">Unofficial project, not affiliated with or endorsed by Valve. Deadlock and its artwork belong to Valve.</p>
+  <form method="dialog"><button>Close</button></form>
+</dialog>
+
 <main>
-  <h1>LockCast</h1>
-  <div class="muted">Live win probability for Deadlock matches</div>
+  <div id="intro">
+    <h1>Live win probability for Deadlock</h1>
+    <p>Follow a match as it happens: who is ahead, where everyone is and what they are buying.</p>
+  </div>
   <form id="form">
     <input id="id" inputmode="numeric" placeholder="Match ID" aria-label="Match ID">
     <button>Track</button>
@@ -770,6 +833,7 @@ function update(d) {
 function showList(shown) {
   $("matches").hidden = $("toptitle").hidden = !shown;
   $("back").hidden = shown;
+  $("intro").hidden = !shown;
 }
 
 function goHome() {
@@ -788,7 +852,9 @@ function watch(id) {
   showList(false);
   $("board").hidden = false;
   $("status").textContent = "Connecting... the first numbers can take a little while.";
-  location.hash = id;
+  // pushState, because setting location.hash fires popstate, which would call watch() again
+  // from inside this call and leave a second stream running that nothing could close.
+  if (location.hash !== "#" + id) window.history.pushState(null, "", "#" + id);
   for (const b of $("matches").children) b.setAttribute("aria-pressed", b.dataset.id === id);
   source = new EventSource("/api/watch/" + id);
   const on = (name, fn) => source.addEventListener(name, m => fn(JSON.parse(m.data)));
@@ -874,7 +940,12 @@ async function loadMatches() {
   } catch { $("matches").textContent = none; }
 }
 
-$("back").onclick = goHome;
+$("back").onclick = $("brand").onclick = $("navhome").onclick = goHome;
+for (const button of document.querySelectorAll("[data-open]")) {
+  const box = $(button.dataset.open);
+  button.onclick = () => box.showModal();
+  box.addEventListener("click", e => { if (e.target === box) box.close(); });  // click outside
+}
 addEventListener("popstate", () => {  // the browser's back button
   if (/^#\d{1,12}$/.test(location.hash)) watch(location.hash.slice(1));
   else goHome();
